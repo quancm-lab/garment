@@ -385,7 +385,24 @@ const state = {
 };
 
 /* Tra cứu nhanh */
-const O    = () => state.db.orders.find(o => o.code === state.currentOrder) || state.db.orders[0];
+const O    = () => state.db.orders.find(o => o.code === state.currentOrder) || ordersOfTab()[0] || state.db.orders[0];
+
+/** BR-22 — đơn bán lẻ và đơn bán buôn tách riêng giao diện ở MỌI màn hình */
+const ordersOfTab = () => state.db.orders.filter(o => o.type === state.orderTab);
+const tabName = () => state.orderTab === 'buon' ? 'bán buôn' : 'bán lẻ';
+/** Đơn đang mở phải thuộc đúng tab; nếu không thì chuyển sang đơn đầu tiên của tab đó */
+function syncOrderToTab() {
+  const list = ordersOfTab();
+  if (!list.some(o => o.code === state.currentOrder)) state.currentOrder = list[0]?.code || '';
+}
+/** Mở một đơn: tab tự nhảy theo loại của đơn đó để hai bên không lệch nhau */
+function selectOrder(code) {
+  const x = state.db.orders.find(o => o.code === code);
+  if (!x) return;
+  state.currentOrder = code;
+  state.orderTab = x.type;
+  resetBomBuy();
+}
 const mat  = c => state.db.materials.find(m => m.code === c);
 const prod = b => state.db.products.find(p => p.base === b);
 const bomOf = b => state.db.boms[b] || [];
@@ -877,6 +894,17 @@ const searchBox = (key, ph) => `<div class="relative">
     class="w-48 pl-7 pr-2 py-1.5 text-[11px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/30">
 </div>`;
 
+/** Thanh chuyển Đơn bán buôn / Đơn bán lẻ — dùng chung cho Đơn hàng, Sản xuất, Tổng quan, Báo cáo (BR-22) */
+function orderTabs(right = '') {
+  return `<div class="flex flex-wrap gap-1.5 mb-3 items-center">
+    ${['buon','le'].map(t => `<button data-action="otab" data-t="${t}"
+      class="text-[11px] px-3 py-1.5 rounded-lg font-semibold ${state.orderTab === t ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+      <i class="fa-solid ${t === 'buon' ? 'fa-boxes-packing' : 'fa-user-tag'} mr-1 text-[9px]"></i>${t === 'buon' ? 'Đơn bán buôn' : 'Đơn bán lẻ'}
+      <span class="ml-1 opacity-70">${state.db.orders.filter(o => o.type === t).length}</span></button>`).join('')}
+    ${right ? `<div class="ml-auto flex gap-1.5 items-center flex-wrap">${right}</div>` : ''}
+  </div>`;
+}
+
 const rowActions = items => `<div class="rowact flex gap-1 justify-end">${items.map(([icon, action, extra, tone]) =>
   `<button data-action="${action}" ${extra} class="w-6 h-6 rounded grid place-items-center text-[10px] ${tone || 'text-slate-400 hover:text-brand-600 hover:bg-brand-50'}">
     <i class="fa-solid ${icon}"></i></button>`).join('')}</div>`;
@@ -1316,7 +1344,7 @@ const NAV = [
   { id:'inventory',  icon:'fa-boxes-stacked',  label:'Kho',             sub:'Module 2 — Kho vải, phiếu Treo & xuất âm' },
   { id:'bom',        icon:'fa-ruler-combined', label:'Định mức (BOM)',  sub:'Module 3 — Định mức & đối chiếu 3 cột' },
   { id:'orders',     icon:'fa-file-invoice',   label:'Đơn hàng',        sub:'Module 4 — Đơn bán lẻ / bán buôn' },
-  { id:'production', icon:'fa-gears',          label:'Sản xuất',        sub:'Module 4 — Ma trận tiến độ Flat UI' },
+  { id:'production', icon:'fa-gears',          label:'Sản xuất',        sub:'Module 4 — Ma trận tiến độ Flat UI, tách đơn lẻ / đơn buôn' },
   { id:'purchasing', icon:'fa-cart-shopping',  label:'Mua hàng',        sub:'Module 3 — Phiếu đề xuất mua hàng' },
   { id:'reports',    icon:'fa-chart-pie',      label:'Báo cáo',         sub:'Module 6 — Tiến độ, điểm nghẽn & tài chính' },
   { id:'chat',       icon:'fa-comments',       label:'Trao đổi nội bộ', sub:'Module 7 — Chat nhóm & nhắc việc @tên' },
@@ -1333,6 +1361,7 @@ const views = {
 
 /* ---------- TỔNG QUAN — gộp 7 module dạng lưới (PRD §7.1) ---------- */
 overview() {
+  syncOrderToTab();
   const o = O(), ss = stockSummary();
   return `<div class="grid grid-cols-12 gap-4">
 
@@ -1367,14 +1396,15 @@ overview() {
     </div>
 
     <div class="col-span-12 xl:col-span-7">
-      ${card(4,'Đơn hàng & Lệnh sản xuất','Ma trận Flat UI — theo dõi độc lập theo từng size & màu',
-        `<div class="flex flex-wrap gap-1.5 mb-3 items-center">
-          ${state.db.orders.map(x => `<button data-action="pick-order" data-code="${x.code}"
+      ${card(4,'Đơn hàng & Lệnh sản xuất','Ma trận Flat UI — tách riêng đơn bán lẻ / bán buôn, theo dõi theo từng size & màu',
+        orderTabs() +
+        (ordersOfTab().length ? `<div class="flex flex-wrap gap-1.5 mb-3 items-center border-t border-slate-100 pt-2.5">
+          ${ordersOfTab().map(x => `<button data-action="pick-order" data-code="${x.code}"
             class="text-[11px] px-2.5 py-1.5 rounded-lg font-semibold ${x.code === o.code ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
             ${x.code}</button>`).join('')}
           <div class="ml-auto text-[10px] text-slate-400">${esc(o.customer)} · ${totalQty(o)} sản phẩm</div>
         </div>
-        ${matrixHTML(o)}`,
+        ${matrixHTML(o)}` : empty(`Chưa có đơn ${tabName()} nào.`)),
         `<button data-action="go" data-v="production" class="text-[11px] text-brand-600 hover:underline shrink-0">Xem chi tiết →</button>`)}
     </div>
 
@@ -1535,7 +1565,7 @@ bom() {
           </select></label>
         <label class="block"><span class="lbl">Tính nhu cầu theo đơn hàng</span>
           <select data-action="pick-order-sel" class="inp">
-            ${state.db.orders.map(x => `<option value="${x.code}" ${x.code === o.code ? 'selected' : ''}>${x.code} — ${esc(x.customer)} (${totalQty(x)} SP)</option>`).join('')}
+            ${state.db.orders.map(x => `<option value="${x.code}" ${x.code === o.code ? 'selected' : ''}>[${x.type === 'buon' ? 'Sỉ' : 'Lẻ'}] ${x.code} — ${esc(x.customer)} (${totalQty(x)} SP)</option>`).join('')}
           </select></label>
       </div>
       ${bomHTML()}
@@ -1560,13 +1590,7 @@ orders() {
     (!q || o.code.toLowerCase().includes(q) || o.customer.toLowerCase().includes(q)));
 
   return card(4,'Quản lý Đơn hàng','Giao diện tách riêng đơn bán lẻ / bán buôn — phân quyền độc lập',
-    `<div class="flex flex-wrap gap-1.5 mb-3 items-center">
-      ${['buon','le'].map(t => `<button data-action="otab" data-t="${t}"
-        class="text-[11px] px-3 py-1.5 rounded-lg font-semibold ${state.orderTab === t ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
-        ${t === 'buon' ? 'Đơn bán buôn' : 'Đơn bán lẻ'}
-        <span class="ml-1 opacity-70">${state.db.orders.filter(o => o.type === t).length}</span></button>`).join('')}
-      <div class="ml-auto flex gap-1.5">${searchBox('orders','Tìm mã đơn, khách…')}${btn('Thêm đơn mới','fa-plus','new-order')}</div>
-    </div>
+    orderTabs(`${searchBox('orders','Tìm mã đơn, khách…')}${btn('Thêm đơn mới','fa-plus','new-order')}`) + `
     ${list.length ? `<div class="overflow-x-auto border border-slate-200 rounded-lg">
       <table class="w-full min-w-[900px] text-[11px] whitespace-nowrap">
         <thead class="bg-slate-50 text-slate-500"><tr class="border-b border-slate-200">
@@ -1607,7 +1631,15 @@ orders() {
 
 /* ---------- M4 MA TRẬN SẢN XUẤT ---------- */
 production() {
-  const o = O();
+  syncOrderToTab();                          /* BR-22 — chỉ làm việc trong phạm vi loại đơn đang chọn */
+  const list = ordersOfTab();
+  const o = list.find(x => x.code === state.currentOrder);
+
+  /* Loại đơn này chưa có đơn nào */
+  if (!o) return card(4, `Sản xuất — đơn ${tabName()}`, 'Ma trận tiến độ Flat UI',
+    orderTabs(btn('Thêm đơn mới','fa-plus','new-order')) +
+    empty(`Chưa có đơn ${tabName()} nào để theo dõi sản xuất. Chuyển sang tab còn lại hoặc tạo đơn mới.`));
+
   const info = [
     ['Mã đơn hàng', o.code], ['Khách hàng', o.customer], ['NV sales', o.sales],
     ['Ngày tạo đơn', o.created], ['Ngày trả khách', o.due], ['Ngày xưởng trả sales', o.returnDate || '—'],
@@ -1618,11 +1650,21 @@ production() {
   const p = prod(o.product);
 
   return `<div class="grid grid-cols-12 gap-4">
+    <div class="col-span-12">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm px-4 py-3">
+        ${orderTabs(`<span class="text-[11px] text-slate-400">Đang theo dõi <b class="text-slate-600">${list.length}</b> đơn ${tabName()}</span>`)}
+        <div class="text-[11px] text-slate-500 -mt-1">
+          <i class="fa-solid fa-circle-info mr-1 text-slate-400"></i>
+          Hai loại đơn tách riêng hoàn toàn — thao tác ở tab này không ảnh hưởng tới tab kia.
+        </div>
+      </div>
+    </div>
+
     <div class="col-span-12 lg:col-span-3">
       ${card(null,'Thông tin đơn hàng', o.code,
-        `<label class="block mb-3"><span class="lbl">Chọn đơn để theo dõi</span>
+        `<label class="block mb-3"><span class="lbl">Chọn đơn ${tabName()} để theo dõi</span>
           <select data-action="pick-order-sel" class="inp">
-            ${state.db.orders.map(x => `<option value="${x.code}" ${x.code === o.code ? 'selected' : ''}>${x.code} — ${esc(x.customer)}</option>`).join('')}
+            ${list.map(x => `<option value="${x.code}" ${x.code === o.code ? 'selected' : ''}>${x.code} — ${esc(x.customer)}</option>`).join('')}
           </select></label>
         <div class="aspect-[4/3] rounded-lg overflow-hidden mb-3 border border-slate-200">
           ${p && p.img ? `<img src="${p.img}" class="w-full h-full object-cover">`
@@ -1643,7 +1685,7 @@ production() {
     </div>
 
     <div class="col-span-12 lg:col-span-9 space-y-4">
-      ${card(4,'Ma trận tiến độ sản xuất (Flat UI)','Theo dõi độc lập từng size × màu — click badge để chuyển bước',
+      ${card(4,`Ma trận tiến độ sản xuất — đơn ${tabName()}`,'Theo dõi độc lập từng size × màu — click badge để chuyển bước',
         matrixHTML(o),
         `<div class="flex gap-1.5 shrink-0 flex-wrap">
           ${btn('Lệnh xuất kho','fa-truck-ramp-box','issue-for-order','ghost')}
@@ -1697,8 +1739,10 @@ purchasing() {
 
 /* ---------- M6 BÁO CÁO ---------- */
 reports() {
+  syncOrderToTab();
   const o = O();
-  const active = state.db.orders.filter(x => x.status !== 'done');
+  const scope  = ordersOfTab();                            /* BR-41 — báo cáo tiến độ tách lẻ / sỉ */
+  const active = scope.filter(x => x.status !== 'done');
   const fin = state.db.receipts.filter(r => r.status !== 'cancel').reduce((s, r) => s + receiptTotal(r), 0);
   const out = state.db.issues.reduce((s, x) => s + x.lines.reduce((a, l) => a + l.qty * (mat(l.m)?.price || 0), 0), 0);
   const ss  = stockSummary();
@@ -1706,9 +1750,9 @@ reports() {
   return `<div class="grid grid-cols-12 gap-4">
     <div class="col-span-12 lg:col-span-5">
       ${card(6,'Tiến độ đơn hàng','% hoàn thành = SL đã sản xuất / tổng SL yêu cầu',
-        donutHTML(o, 140) + `
+        orderTabs() + donutHTML(o, 140) + `
         <div class="mt-4 space-y-2.5">
-          ${state.db.orders.map(x => {
+          ${scope.map(x => {
             const p = orderPct(x), late = x.status !== 'done' && p < 100 && isPast(x.due);
             return `<div>
               <div class="flex items-center justify-between text-[11px] mb-0.5">
@@ -1726,8 +1770,9 @@ reports() {
     </div>
 
     <div class="col-span-12 lg:col-span-7 space-y-4">
-      ${card(null,'Phân tích điểm nghẽn (Bottleneck)','Tính trên toàn bộ đơn đang chạy',
-        active.length ? bottleneckHTML(active, `trên ${active.length} đơn đang chạy`) : empty('Không có đơn nào đang chạy.'))}
+      ${card(null,`Phân tích điểm nghẽn (Bottleneck) — đơn ${tabName()}`,'Tính trên các đơn đang chạy của loại đơn đang chọn',
+        active.length ? bottleneckHTML(active, `trên ${active.length} đơn ${tabName()} đang chạy`)
+                      : empty(`Không có đơn ${tabName()} nào đang chạy.`))}
 
       ${card(null,'Báo cáo tài chính kho','Dành cho Giám đốc — theo dạng tiền tệ',
         `<div class="grid sm:grid-cols-3 gap-2.5">
@@ -2174,10 +2219,13 @@ document.addEventListener('click', e => {
     case 'toggle-sidebar': $('#sidebar').classList.toggle('hidden'); break;
     case 'toggle-notif': $('#notifPanel').classList.toggle('hidden'); break;
     case 'read-all': state.notifications.forEach(n => n.read = true); renderNotif(); break;
-    case 'otab': state.orderTab = el.dataset.t; render(); break;
+    case 'otab':
+      state.orderTab = el.dataset.t;
+      syncOrderToTab();                                  /* đơn đang mở phải thuộc đúng tab */
+      resetBomBuy(); render(); break;
     case 'mat-type': state.filters.matType = el.dataset.v; render(); break;
-    case 'pick-order': state.currentOrder = el.dataset.code; resetBomBuy(); render(); break;
-    case 'open-order': state.currentOrder = el.dataset.code; resetBomBuy(); goto('production'); break;
+    case 'pick-order': selectOrder(el.dataset.code); render(); break;
+    case 'open-order': selectOrder(el.dataset.code); goto('production'); break;
 
     /* --- modal --- */
     case 'modal-bg': if (e.target === el) closeModal(); break;
@@ -2416,6 +2464,7 @@ document.addEventListener('click', e => {
       confirmDialog('Reset toàn bộ demo', 'Toàn bộ dữ liệu bạn vừa nhập sẽ bị xoá và quay về dữ liệu mẫu ban đầu. Tiếp tục?',
         () => {
           state.db = seedDB();
+          state.orderTab = 'buon';
           state.currentOrder = state.db.orders[0].code;
           state.bomProduct = state.db.products[0].base;
           state.form = newForm(state.db.products[0]);
@@ -2483,7 +2532,7 @@ document.addEventListener('click', e => {
       $('#globalSearch').value = '';
       $('#searchBox').classList.add('hidden');
       if (t === 'product') { state.form = newForm(prod(v)); goto('products'); }
-      if (t === 'order')   { state.currentOrder = v; resetBomBuy(); goto('production'); }
+      if (t === 'order')   { selectOrder(v); goto('production'); }
       if (t === 'material'){ state.filters.materials = v; state.filters.matType = ''; goto('inventory'); }
       break;
     }
@@ -2586,7 +2635,7 @@ document.addEventListener('change', e => {
     render();
   }
   if (a === 'pick-bom-product') { state.bomProduct = el.value; resetBomBuy(); render(); }
-  if (a === 'pick-order-sel')   { state.currentOrder = el.value; resetBomBuy(); render(); }
+  if (a === 'pick-order-sel')   { selectOrder(el.value); render(); }
 });
 
 document.addEventListener('keydown', e => {
